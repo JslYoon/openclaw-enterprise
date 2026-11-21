@@ -280,7 +280,7 @@ export const managedMcpInstalls = managedInstalls.filter((install) => install.ki
 
 // CLI request semantics belong to each reviewed connector; the catalog owns iteration.
 const cliCredentialPolicies = [googleWorkspaceCredentialPolicy, rhdhCredentialPolicy];
-const cliCredentialPolicy = (install: ManagedCliInstall) =>
+export const cliCredentialPolicy = (install: ManagedCliInstall) =>
   cliCredentialPolicies.find(({ packageName }) => packageName === install.packageName);
 
 export function managedCliDeploymentNetworks(install: ManagedCliInstall) {

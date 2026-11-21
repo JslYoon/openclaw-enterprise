@@ -34,9 +34,9 @@ import {
 } from "../compute/model-provider.ts";
 import { nativeOpenAiModelSelections } from "../native-openai-catalog.ts";
 import { normalizeOpenAiBaseUrl } from "../openai-endpoint.ts";
-import { googleWorkspaceCredentialPolicy } from "../plugin/google-workspace/credential-policy.ts";
-import { managedGoogleInstall } from "../plugin/google-workspace/install.ts";
 import {
+  cliCredentialPolicy,
+  managedCliInstalls,
   managedCredentialBinding,
   managedMcpCredentialBindings,
   managedMcpInstallForSourceConfig,
@@ -84,10 +84,10 @@ export class OpenShellCredentialAttachments {
     const modelProvider = savedModelProvider(context.revision.harness.configuration);
     const workspace = openShellWorkspaceName(context.namespace);
     const client = this.client(context);
-    const binding = managedCredentialBinding(
-      context.revision.plugins?.plugins,
-      managedGoogleInstall,
-    );
+    const cliBindings = managedCliInstalls.flatMap((install) => {
+      const binding = managedCredentialBinding(context.revision.plugins?.plugins, install);
+      return binding === undefined ? [] : [{ install, binding }];
+    });
     for (const { install, sourceId } of managedMcpCredentialBindings(
       context.revision.plugins?.plugins,
     )) {
@@ -122,23 +122,25 @@ export class OpenShellCredentialAttachments {
         );
       }
     }
-    const selected = context.sources.find(({ id }) => id === binding?.sourceId);
-    if (binding && selected) {
-      if (
-        !googleWorkspaceCredentialPolicy.accepts(managedGoogleInstall, binding.credential, selected)
-      ) {
+    for (const { install, binding } of cliBindings) {
+      const selected = context.sources.find(({ id }) => id === binding.sourceId);
+      if (selected === undefined) {
+        continue;
+      }
+      const policy = cliCredentialPolicy(install);
+      if (policy === undefined || !policy.accepts(install, binding.credential, selected)) {
         throw new ScopeViolationError(
-          "The attached Google account does not match the reviewed credential slot.",
+          `The attached ${install.entry.name} account does not match the reviewed credential slot.`,
         );
       }
-      const conflict = googleWorkspaceCredentialPolicy.conflict(selected, context.sources);
-      if (conflict) {
+      const conflict = policy.conflict(selected, context.sources);
+      if (conflict !== undefined) {
         throw new ScopeViolationError(conflict);
       }
       const binaries = this.sources.requiredToolBinaries(selected.config.binary);
-      if (binaries.length !== 1 || binaries[0] !== managedGoogleInstall.binaryPath) {
+      if (!binaries.includes(install.binaryPath)) {
         throw new ScopeViolationError(
-          "The bound Google account must grant only the pinned Google executable. Set binary on this OAuth2 source when its installation allows other tools.",
+          `The bound ${install.entry.name} account must grant the pinned executable. Set binary on this source when its installation allows other tools.`,
         );
       }
       await verifyManagedPluginRegistration(client, context.signal);
